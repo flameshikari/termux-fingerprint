@@ -11,9 +11,22 @@ Related issues:
 
 <img src='.github/preview.gif' width="300"/>
 
+## LSPosed Workaround
+
+If you do not have LSPosed or any other *posed frameworks, ignore this section.
+
+Termux Fingerprint 3.0.0 can run as an Xposed module. Use this to fix the existing `termux-fingerprint` command for your scripts.
+
+1. Install Termux Fingerprint 3.0.0
+2. Open your *posed manager enable **Termux Fingerprint**, and select **Termux:API** (`com.termux.api`) as its scope
+3. In Android Settings, open **Apps → Termux:API → Force stop** so the next command starts an API process with the module loaded. Do this after enabling the module or updating its APK.
+4. In an open Termux terminal, run `termux-fingerprint` and touch the sensor. A successful scan returns JSON with `"auth_result": "AUTH_RESULT_SUCCESS"`.
+
+The module waits for the Termux:API fingerprint window to gain focus before it starts authentication. Termux:API returns the result directly to the command. That's it; shenanigans with the script described below are unnecessary.
+
 ## Background
 
-On Android 14, `SystemUI`'s `AuthController.isOwnerInForeground()` validates that the package requesting a `BiometricPrompt` is the one currently at the top of the task stack. `Termux:API` (`com.termux.api`) is a separate package from the terminal (`com.termux`) and has no user-facing Activity, so when `termux-fingerprint` asks the system to show the prompt, Android evicts it immediately:
+On Android 14, `SystemUI`'s `AuthController.isOwnerInForeground()` validates that the package requesting a `BiometricPrompt` is the one currently at the top of the task stack. `Termux:API` (`com.termux.api`) is a separate package from the terminal (`com.termux`) and starts a transparent fingerprint Activity. If it requests authentication before its window gains focus, Android can dismiss the prompt immediately.
 
 ```
 AuthController: Evicting client due to: com.termux
@@ -21,13 +34,13 @@ BiometricService/AuthSession: Dismissed! ... Reason: 3, Error: 10
 termux-api: Fingerprint operation canceled by user
 ```
 
-The user sees the prompt flash on-screen and the CLI returns `AUTH_RESULT_FAILURE`. This was implicitly fixed in Android 15 by relaxing the foreground check, but devices stuck on Android 14 have no workaround inside `Termux:API` itself.
+The prompt flashes on screen and the CLI returns `AUTH_RESULT_FAILURE`.
 
-This app provides a tiny dedicated Activity (package `pw.hexed.fingerprint`) that satisfies the foreground check, shows the prompt, and reports the result back to the calling shell over a loopback TCP socket.
+For a standalone setup without LSPosed, the same APK provides a dedicated Activity (`pw.hexed.fingerprint`) that shows the prompt and reports the result to a shell helper over a loopback TCP socket.
 
-## Requirements
+## Standalone requirements
 
-- **Android 12 or newer** (`minSdk 31`; app targets `targetSdk 35`).
+- **Android 12 or newer** (`minSdk 31`, `targetSdk 36`).
 - Device with a fingerprint sensor enrolled at the **Class 3 / strong** level (`BIOMETRIC_STRONG`). Face unlock that does not meet this class will not satisfy the prompt.
 - Termux with the following packages installed:
   - `jq` — for parsing the JSON result.
@@ -35,7 +48,7 @@ This app provides a tiny dedicated Activity (package `pw.hexed.fingerprint`) tha
   - `tergent` — only if you intend to use it as an SSH PKCS#11 provider. Not required for generic use.
   - `coreutils` — provides `timeout(1)` and `mktemp(1)` (installed by default in Termux).
 
-## Installation
+## Standalone installation
 
 ### Install APK
 
@@ -224,7 +237,7 @@ On a crashed or killed Activity the script exits `1` with no output (the `nc` li
 | `ERROR_CANCELED`                | System-initiated cancellation (another auth preempted this one).     |
 | `ERROR_UNKNOWN_<N>`             | Unmapped `BiometricManager.canAuthenticate()` status code.           |
 
-## How It Works
+## How the standalone helper works
 
 1. Your SSH config `Match exec` fires the helper script before the connection is established.
 2. The script aborts early if:
@@ -279,14 +292,15 @@ cd termux-fingerprint
 
 Key versions (see [`app/build.gradle`](app/build.gradle)):
 
-- `compileSdk`: 35
+- `compileSdk`: 36
 - `minSdk`: 31
-- `targetSdk`: 35
-- `androidx.biometric`: 1.1.0 (pulls in `androidx.fragment` transitively — the only other dep)
+- `targetSdk`: 36
+- `androidx.biometric`: 1.1.0
+- Xposed API 82 (compile-only, supplied at runtime by the module framework)
 
 ### Local Build
 
-Prerequisites: JDK 20+, Android SDK with build-tools for API 35.
+Prerequisites: JDK 20+, Android SDK with the API 36 platform and Build Tools 34.0.0.
 
 ```sh
 ./gradlew assembleDebug     # unsigned debug APK at app/build/outputs/apk/debug/
@@ -318,7 +332,9 @@ CI builds are split into two `workflow_dispatch`-only pipelines:
 
 ### Prompt Flashes and Disappears
 
-This is the original Android 14 eviction. Likely causes:
+In module mode, check that the scope includes `com.termux.api`, then force-stop **Termux:API** and retry the command. A process started before activation can keep running without the hook.
+
+For the standalone helper, check the following:
 
 - App wasn't actually launched in the foreground — make sure your SSH config calls the script via `Match exec` and not something that runs it inside the already-running shell without pulling the Activity up.
 - Another app is in an overlay / picture-in-picture state that outranks ours.

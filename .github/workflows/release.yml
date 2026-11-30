@@ -29,10 +29,10 @@ jobs:
     steps:
 
     - name: Checkout
-      uses: actions/checkout@v5
+      uses: actions/checkout@v7.0.1
 
     - name: Setup Java
-      uses: actions/setup-java@v5
+      uses: actions/setup-java@v6.3.0
       with:
         distribution: temurin
         java-version: 20
@@ -63,7 +63,7 @@ jobs:
         mv -v app/build/outputs/bundle/release/*.aab .
 
     - name: Sign AAB & APK
-      uses: kevin-david/zipalign-sign-android-release@main
+      uses: kevin-david/zipalign-sign-android-release@v2.0.2
       id: sign
       with:
         alias: ${{ secrets.KEYSTORE_ALIAS }}
@@ -82,7 +82,7 @@ jobs:
         done
 
     - name: Upload signed AAB & APK in Artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7.0.2
       with:
         name: ${{ env.filename }}
         path: |
@@ -91,7 +91,7 @@ jobs:
         retention-days: 7
 
     - name: Upload AAB to Google Play
-      uses: r0adkll/upload-google-play@v1
+      uses: r0adkll/upload-google-play@v1.1.5
       with:
         releaseFiles: ${{ env.filename }}.aab
         packageName: ${{ env.package_name }}
@@ -100,11 +100,11 @@ jobs:
         whatsNewDirectory: ${{ env.whatsnew }}
         inAppUpdatePriority: 5
       if: |
-        github.repository_owner == ${{ env.owner }} &&
+        github.repository_owner == env.owner &&
         inputs.publish == true
 
     - name: Create a GitHub release
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@v3.0.4
       with:
         files: ${{ env.filename }}.apk
         name: ${{ env.version }}
@@ -112,5 +112,5 @@ jobs:
         token: ${{ env.token }}
         body_path: ${{ env.changelog }}
       if: |
-        github.repository_owner == ${{ env.owner }} &&
+        github.repository_owner == env.owner &&
         inputs.publish == true

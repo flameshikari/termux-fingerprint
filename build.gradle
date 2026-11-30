@@ -10,6 +10,12 @@ buildscript {
 
 allprojects {
     repositories {
+        exclusiveContent {
+            forRepository {
+                maven { url = uri('https://api.xposed.info/') }
+            }
+            filter { includeModule 'de.robv.android.xposed', 'api' }
+        }
         google()
         mavenCentral()
     }

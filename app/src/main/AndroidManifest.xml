@@ -5,6 +5,10 @@
         android:label="Termux Fingerprint"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Transparent">
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposedminversion" android:value="82" />
+        <meta-data android:name="xposeddescription" android:value="Wait for Termux:API window focus before fingerprint authentication on Android 14" />
+        <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
         <activity android:name=".MainActivity"
             android:exported="true"
             android:theme="@style/Transparent"
