@@ -1,0 +1,19 @@
+services:
+  build:
+    image: eclipse-temurin:21-jdk
+    working_dir: /workspace
+    entrypoint: [sh, /workspace/termux/android-sdk.sh]
+    environment:
+      ANDROID_HOME: /opt/android-sdk
+      GRADLE_USER_HOME: /root/.gradle
+    volumes:
+      - .:/workspace
+      - gradle-cache:/root/.gradle
+      - android-data:/root/.android
+      - android-sdk:/opt/android-sdk
+    command: [sh, termux/build-apk.sh]
+
+volumes:
+  gradle-cache:
+  android-data:
+  android-sdk:

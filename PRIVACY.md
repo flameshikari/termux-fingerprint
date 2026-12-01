@@ -1,4 +1,4 @@
-# Privacy Policy
+# [Termux Fingerprint](https://github.com/flameshikari/termux-fingerprint) Privacy Policy
 
 **Effective Date:** August 25, 2025
 
@@ -31,4 +31,4 @@ This privacy policy will **not** change in the future, as the app will always op
 
 ## 7. Contact Me
 
-If you have any questions about this privacy policy, you may contact me via email: `mail@hexed.pw`.
+If you have any questions about this privacy policy, you may contact me via email: [mail@hexed.pw](mailto:mail@hexed.pw).

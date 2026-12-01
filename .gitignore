@@ -2,6 +2,24 @@
 **/build/
 !**/src/**/build/
 
+# Local distribution and Pages output
+/dist/
+/out/
+/_site/
+
+# Android SDK location and signing keys
+/local.properties
+*.jks
+*.keystore
+
+# Python test caches
+__pycache__/
+*.pyc
+
+# Local tool settings and generated hooks
+/.claude/settings.local.json
+/.github/java-upgrade/
+
 # Ignore Gradle GUI config
 gradle-app.setting
 
