@@ -14,7 +14,6 @@ import androidx.fragment.app.FragmentActivity;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -24,8 +23,6 @@ public class MainActivity extends FragmentActivity {
 
     private static final int SENSOR_TIMEOUT = 30000;
     private static final int MAX_ATTEMPTS = 5;
-    private static final int CONNECT_RETRIES = 30;
-    private static final int CONNECT_RETRY_DELAY = 100;
 
     private static final String ERROR_NO_HARDWARE = "ERROR_NO_HARDWARE";
     private static final String ERROR_NO_ENROLLED_FINGERPRINTS = "ERROR_NO_ENROLLED_FINGERPRINTS";
@@ -44,12 +41,15 @@ public class MainActivity extends FragmentActivity {
     private boolean postedResult = false;
     private boolean authStarted = false;
     private int resultPort = -1;
+    private String resultToken;
     private BiometricPrompt biometricPrompt;
     private BiometricPrompt.PromptInfo promptInfo;
+    private Runnable authTimeout;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         resultPort = getIntent().getIntExtra("port", -1);
+        resultToken = getIntent().getStringExtra("token");
         boolean launcherMode = resultPort <= 0;
 
         if (launcherMode) {
@@ -144,12 +144,18 @@ public class MainActivity extends FragmentActivity {
             });
 
         promptInfo = new BiometricPrompt.PromptInfo.Builder()
-            .setTitle(" ")
-            .setSubtitle(" ")
-            .setNegativeButtonText(" ")
+            .setTitle(promptText("title", "Authenticate"))
+            .setDescription(promptText("description", null))
+            .setSubtitle(promptText("subtitle", null))
+            .setNegativeButtonText(promptText("cancel", "Cancel"))
             .setConfirmationRequired(false)
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .build();
+    }
+
+    private String promptText(String extra, String fallback) {
+        String text = getIntent().getStringExtra(extra);
+        return text == null || text.isEmpty() ? fallback : text;
     }
 
     @Override
@@ -158,25 +164,29 @@ public class MainActivity extends FragmentActivity {
         if (!hasFocus || authStarted || biometricPrompt == null || promptInfo == null) return;
         authStarted = true;
 
-        biometricPrompt.authenticate(promptInfo);
-
-        getWindow().getDecorView().postDelayed(() -> {
+        authTimeout = () -> {
             if (!postedResult) {
                 appendFingerprintError(ERROR_TIMEOUT);
                 biometricPrompt.cancelAuthentication();
                 setAuthResult(AUTH_RESULT_FAILURE);
                 postFingerprintResult();
             }
-        }, SENSOR_TIMEOUT);
+        };
+        getWindow().getDecorView().postDelayed(authTimeout, SENSOR_TIMEOUT);
+        biometricPrompt.authenticate(promptInfo);
     }
 
     private void postFingerprintResult() {
         if (postedResult) return;
         postedResult = true;
+        if (authTimeout != null) {
+            getWindow().getDecorView().removeCallbacks(authTimeout);
+            authTimeout = null;
+        }
 
         String payload = buildPayload();
         if (resultPort > 0) {
-            sendToServer(payload);
+            sendToServer(payload, AUTH_RESULT_SUCCESS.equals(fingerprintResult.authResult));
         } else {
             finishAndClearAnimation();
         }
@@ -204,29 +214,21 @@ public class MainActivity extends FragmentActivity {
             json.put("errors", errorsArr);
             json.put("failed_attempts", fingerprintResult.failedAttempts);
             json.put("auth_result", fingerprintResult.authResult);
-            return json.toString();
+            return json.toString(2);
         } catch (Exception e) {
+            setAuthResult(AUTH_RESULT_UNKNOWN);
             return "{\"auth_result\":\"" + AUTH_RESULT_UNKNOWN + "\"}";
         }
     }
 
-    private void sendToServer(String result) {
+    private void sendToServer(String result, boolean success) {
         new Thread(() -> {
-            for (int i = 0; i < CONNECT_RETRIES; i++) {
-                try (Socket socket = new Socket("127.0.0.1", resultPort)) {
-                    socket.getOutputStream().write((result + "\n").getBytes());
-                    break;
-                } catch (Exception e) {
-                    try {
-                        Thread.sleep(CONNECT_RETRY_DELAY);
-                    } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        break;
-                    }
-                }
+            try {
+                ResultSender.send(result, resultPort, resultToken, success);
+            } finally {
+                runOnUiThread(this::finishAndClearAnimation);
             }
-            runOnUiThread(this::finishAndClearAnimation);
-        }).start();
+        }, "fingerprint-result").start();
     }
 
     private void resetFingerprintResult() {

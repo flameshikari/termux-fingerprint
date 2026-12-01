@@ -1,0 +1,83 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.*
+import org.gradle.process.ExecOperations
+
+import javax.inject.Inject
+
+@CacheableTask
+abstract class BuildFingerprintHelper extends DefaultTask {
+    @InputFile @PathSensitive(PathSensitivity.RELATIVE)
+    abstract RegularFileProperty getSourceFile()
+
+    // Fingerprint the pinned NDK version, rather than hashing its toolchain.
+    @Internal abstract DirectoryProperty getNdkDirectory()
+    @Input abstract Property<String> getNdkVersion()
+    @Input abstract Property<String> getHelperVersion()
+    @Input abstract Property<String> getInstallerUrl()
+    @Input abstract Property<String> getHostTag()
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+    @Inject abstract ExecOperations getExecOperations()
+
+    @TaskAction
+    void compile() {
+        def url = installerUrl.get()
+        if (!(url ==~ /https?:\/\/[A-Za-z0-9._:\/~-]+/)) {
+            throw new GradleException('helperInstallerUrl must be an HTTP(S) URL with a host and optional path.')
+        }
+        def toolchain = ndkDirectory.dir("toolchains/llvm/prebuilt/${hostTag.get()}/bin").get().asFile
+        def compiler = new File(toolchain, hostTag.get().startsWith('windows') ? 'clang.exe' : 'clang')
+        if (!compiler.isFile()) {
+            def sdk = ndkDirectory.get().asFile.parentFile.parentFile
+            def executable = hostTag.get().startsWith('windows') ? 'sdkmanager.bat' : 'sdkmanager'
+            def tools = new File(sdk, 'cmdline-tools')
+            def candidates = [new File(tools, "latest/bin/${executable}"),
+                new File(tools, "bin/${executable}")]
+            (tools.listFiles() ?: []).findAll { it.isDirectory() }.sort().reverseEach {
+                candidates.add(new File(it, "bin/${executable}"))
+            }
+            def sdkmanager = candidates.find { it.isFile() }
+            if (sdkmanager == null) {
+                throw new GradleException("Install Android NDK ${ndkVersion.get()} using SDK Manager.")
+            }
+            execOperations.exec {
+                commandLine sdkmanager, "--sdk_root=${sdk}", "ndk;${ndkVersion.get()}"
+            }
+        }
+        def output = outputDirectory.get().asFile
+        output.mkdirs()
+        [
+            'arm64-v8a': 'aarch64-linux-android',
+            'armeabi-v7a': 'armv7a-linux-androideabi',
+            'x86_64': 'x86_64-linux-android',
+            'x86': 'i686-linux-android',
+        ].each { abi, target ->
+            execOperations.exec {
+                commandLine compiler, "--target=${target}31", '-std=c11', '-Oz',
+                    '-Wall', '-Wextra', '-Werror', '-fPIE', '-pie',
+                    '-fstack-protector-strong', '-D_FORTIFY_SOURCE=2',
+                    '-Wl,-z,relro,-z,now,-z,max-page-size=16384', '-Wl,--build-id=none', '-s',
+                    "-DFINGERPRINT_VERSION=\"${helperVersion.get()}\"",
+                    "-DFINGERPRINT_INSTALLER_URL=\"${url}\"",
+                    sourceFile.get().asFile, '-o', new File(output, "fingerprint-${abi}")
+            }
+        }
+    }
+}
+
+def helperNdkVersion = android.ndkVersion
+tasks.register('buildFingerprintHelper', BuildFingerprintHelper) {
+    sourceFile.set(rootProject.layout.projectDirectory.file('termux/fingerprint.c'))
+    ndkDirectory.set(androidComponents.sdkComponents.sdkDirectory.map {
+        it.dir("ndk/${helperNdkVersion}")
+    })
+    ndkVersion.set(android.ndkVersion)
+    helperVersion.set(android.defaultConfig.versionName)
+    installerUrl.set(providers.gradleProperty('helperInstallerUrl').orElse('https://tfp.hexed.pw/'))
+    hostTag.set(System.getProperty('os.name').toLowerCase().contains('mac') ? 'darwin-x86_64' :
+        System.getProperty('os.name').toLowerCase().contains('windows') ? 'windows-x86_64' : 'linux-x86_64')
+    outputDirectory.set(layout.buildDirectory.dir('termux/helpers'))
+}

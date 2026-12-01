@@ -1,0 +1,15 @@
+#!/data/data/com.termux/files/usr/bin/sh
+set -eu
+[ "$1" = configure ] || exit 0
+arch=$(dpkg --print-architecture)
+case "$arch" in
+    aarch64|arm|x86_64|i686) ;;
+    *) echo "Unsupported Termux architecture: $arch" >&2; exit 1 ;;
+esac
+cd "${DPKG_ROOT:-}/data/data/com.termux/files/usr/libexec/termux-fingerprint-helper"
+tmp=$(mktemp ./active.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+tar -xOf binaries.tar "$arch" > "$tmp"
+chmod 755 "$tmp"
+mv -f "$tmp" active

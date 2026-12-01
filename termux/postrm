@@ -1,0 +1,9 @@
+#!/data/data/com.termux/files/usr/bin/sh
+set -eu
+case "$1" in
+    remove|purge)
+        dir="${DPKG_ROOT:-}/data/data/com.termux/files/usr/libexec/termux-fingerprint-helper"
+        rm -f "$dir/active"
+        if [ -d "$dir" ]; then rmdir --ignore-fail-on-non-empty "$dir"; fi
+        ;;
+esac

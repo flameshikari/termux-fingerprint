@@ -2,17 +2,20 @@ plugins {
     id 'com.android.application'
 }
 
+def buildTimestamp = providers.gradleProperty('buildTimestamp').orNull
+
 android {
     namespace 'pw.hexed.fingerprint'
 
     compileSdk 36
+    ndkVersion '28.2.13676358'
     
     defaultConfig {
         applicationId 'pw.hexed.fingerprint'
         minSdk 31
         targetSdk 36
-        versionCode 300000
-        versionName '3.0.0'
+        versionCode buildTimestamp ? buildTimestamp.toInteger() : 301000
+        versionName buildTimestamp ?: '3.1.0'
     }
     
     buildTypes {
@@ -24,7 +27,14 @@ android {
     }
 }
 
+apply from: rootProject.file('gradle/fingerprint-helper.gradle')
+
 dependencies {
     compileOnly 'de.robv.android.xposed:api:82'
     implementation 'androidx.biometric:biometric:1.1.0'
+    constraints {
+        implementation('androidx.activity:activity:1.10.1') {
+            because 'Biometric pulls in Activity 1.1.0, which Google Play flags as outdated'
+        }
+    }
 }
